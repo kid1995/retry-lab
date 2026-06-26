@@ -1,0 +1,57 @@
+server:
+  port: 8080
+  tomcat:
+    threads:
+      max: 50
+
+spring:
+  application:
+    name: elpa-retry-lab
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: retry-lab
+      auto-offset-reset: earliest
+      max-poll-interval-ms: ${app.kafka.max-poll-interval-ms}
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+  cloud:
+    openfeign:
+      client:
+        config:
+          # T = connectTimeout + readTimeout = 500ms + 500ms = 1s per attempt
+          # (scaled from 5s+5s=10s production; change both to show different T values)
+          downstream:
+            connect-timeout: 500
+            read-timeout: 500
+
+app:
+  node-id: node-default
+  # Points to self for single-node demo.
+  # Override via: --app.downstream-url=http://localhost:8081 for chain demo.
+  downstream-url: http://localhost:${server.port}
+  retry:
+    max-attempts: 3
+    delay-ms: 100        # 100ms = 1s at 1:10 scale (production: 1000ms)
+    multiplier: 2.0      # backoff: 100+200+400 = 700ms (scaled from 7s)
+  kafka:
+    topic: retry-lab-scenarios
+    max-poll-interval-ms: 30000  # 30s (scaled from 300s; depth-4 chain ≈ 36s → zombie)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    de.elpa.lab.retry: DEBUG
+    org.springframework.retry: DEBUG
+    org.springframework.kafka: INFO
