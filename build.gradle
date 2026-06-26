@@ -13,7 +13,10 @@ ext {
 }
 
 repositories {
-    mavenCentral()
+    mavenLocal()
+    maven {
+        url 'https://m2repo.system.local/content/groups/full/'
+    }
 }
 
 dependencies {
@@ -37,4 +40,8 @@ dependencyManagement {
 
 test {
     useJUnitPlatform()
+    // Pull test containers from company registry when DOCKER_REGISTRY is set
+    if (System.getenv("DOCKER_REGISTRY")) {
+        environment "TESTCONTAINERS_DOCKER_IMAGE_PREFIX", System.getenv("DOCKER_REGISTRY") + "/"
+    }
 }
