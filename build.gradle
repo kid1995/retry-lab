@@ -1,40 +1,53 @@
 plugins {
-    id 'org.springframework.boot' version '3.3.1'
-    id 'io.spring.dependency-management' version '1.1.5'
-    id 'java'
+	id 'java'
+	id 'jacoco'
+	id 'org.springframework.boot' version '4.1.0'
+	id 'io.spring.dependency-management' version '1.1.7'
 }
 
 group = 'de.elpa.lab'
 version = '0.0.1'
-java.sourceCompatibility = JavaVersion.VERSION_21
 
 ext {
-    springCloudVersion = '2023.0.2'
+	// aligned with sda-service (hint/build.gradle): SB 4.1.0 ↔ Spring Cloud 2025.1.2
+	set('springCloudVersion', "2025.1.2")
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_21
 }
 
 repositories {
-    mavenCentral()
-}
-
-dependencies {
-    implementation 'org.springframework.boot:spring-boot-starter-web'
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springframework.boot:spring-boot-starter-aop'
-    implementation 'org.springframework.cloud:spring-cloud-starter-openfeign'
-    implementation 'org.springframework.retry:spring-retry'
-    implementation 'org.springframework.kafka:spring-kafka'
-    implementation 'io.micrometer:micrometer-registry-prometheus'
-    testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testImplementation 'org.springframework.kafka:spring-kafka-test'
-    testImplementation 'org.wiremock:wiremock-standalone:3.5.4'
+	// public flavour — /registry-swap flips these to the internal mirror for the workstation
+	mavenLocal()
+	mavenCentral()
 }
 
 dependencyManagement {
-    imports {
-        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}"
-    }
+	imports {
+		mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}"
+	}
+}
+
+dependencies {
+	// spring starters — SB4 names (webmvc, not web; aspectj, not aop)
+	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	implementation 'org.springframework.boot:spring-boot-starter-aspectj' // required by @EnableRetry
+	// retry + http client
+	implementation 'org.springframework.cloud:spring-cloud-starter-openfeign'
+	implementation 'org.springframework.retry:spring-retry'
+	// messaging — Spring Cloud Stream (like hint), not raw spring-kafka
+	implementation 'org.springframework.cloud:spring-cloud-stream-binder-kafka'
+	// metrics
+	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+
+	// test
+	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+	testImplementation 'org.springframework.cloud:spring-cloud-stream-test-binder'
+	testImplementation 'org.wiremock:wiremock-standalone:3.5.4' // Scenario state-machine for the timing test
 }
 
 test {
-    useJUnitPlatform()
+	useJUnitPlatform()
 }

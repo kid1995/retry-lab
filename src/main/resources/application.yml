@@ -7,18 +7,29 @@ server:
 spring:
   application:
     name: elpa-retry-lab
-  kafka:
-    bootstrap-servers: localhost:9092
-    consumer:
-      group-id: retry-lab
-      auto-offset-reset: earliest
-      max-poll-interval-ms: ${app.kafka.max-poll-interval-ms}
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.apache.kafka.common.serialization.StringSerializer
   cloud:
+    function:
+      definition: scenarioIn
+    stream:
+      function:
+        autodetect: false
+      bindings:
+        scenarioIn-in-0:
+          destination: ${app.kafka.topic}
+          group: retry-lab
+          consumer:
+            max-attempts: 1   # binder-level retry off — the lab's retry lives in RetryTemplate
+        scenarioOut-out-0:
+          destination: ${app.kafka.topic}
+      kafka:
+        binder:
+          brokers: ${KAFKA_BROKERS:localhost:9092}
+          auto-create-topics: true
+          configuration:
+            # demonstrates the zombie-consumer window (depth-4 chain ≈ 36s > 30s)
+            max.poll.interval.ms: ${app.kafka.max-poll-interval-ms}
+          consumerProperties:
+            auto-offset-reset: earliest
     openfeign:
       client:
         config:
