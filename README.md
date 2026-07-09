@@ -68,12 +68,14 @@ retry-lab/
 │       └── StatsController.java     # GET /stats, DELETE /stats (reset)
 │
 ├── src/main/resources/
-│   ├── application.yml              # All config (ports, timeouts, retry params, Kafka)
-│   └── application-no-retry.yml     # Profile: app.retry.enabled=false (pre-fix baseline)
+│   ├── application.yml                   # All config (ports, timeouts, retry params, Kafka)
+│   ├── application-no-retry.yml          # Profile: app.retry.enabled=false (Retryer disabled)
+│   └── application-no-error-decoder.yml  # Profile: app.retry.error-decoder-enabled=false (decoder disabled)
 │
 └── src/test/java/com/example/retrylab/
-    ├── RetryFormulaTimingTest.java  # 5 tests: prove backoff timing + retry counts with WireMock
-    └── RetryDisabledTimingTest.java # 1 test: proves the no-retry baseline
+    ├── RetryFormulaTimingTest.java   # 5 tests: prove backoff timing + retry counts with WireMock
+    ├── RetryDisabledTimingTest.java  # 1 test: proves the no-retry baseline
+    └── ErrorDecoderRequiredTest.java # 2 tests: proves the ErrorDecoder, not the Retryer, is the fix
 ```
 
 ---
@@ -100,29 +102,38 @@ curl → ScenarioController → ScenarioService
 
 ### Retry toggle — property + profile, not code
 
-There is a **single global `Retryer` bean**. Which variant wires up is decided at startup by `app.retry.enabled` (default `true`):
+There are **two independent switches**, both config-driven, no recompiling needed:
 
 ```yaml
 app:
   retry:
-    enabled: true
+    enabled: true                          # gates the Retryer bean
+    error-decoder-enabled: true            # gates the ErrorDecoder bean
     max-attempts: 3
-    delay-ms: 100        # period — first backoff interval
-    max-period-ms: 1000  # maxPeriod — backoff cap (native growth: period × 1.5^(attempt-1))
+    delay-ms: 100                          # period — first backoff interval
+    max-period-ms: 1000                    # maxPeriod — backoff cap (native growth: period × 1.5^(attempt-1))
+    retryable-statuses: [502, 503, 504]    # which HTTP statuses the decoder maps to RetryableException
+    formula-timeout-ms: 1000               # T used only by the illustrative /scenario/formula/{depth} table
 ```
 
-Run with `--spring.profiles.active=no-retry` (see `application-no-retry.yml`) to flip `app.retry.enabled=false` and reproduce Spring Cloud OpenFeign's out-of-the-box `Retryer.NEVER_RETRY` behavior — no code changes needed.
+| Profile | Effect | Mechanism |
+|---|---|---|
+| (none, default) | Retry works | Both `Retryer` and `ErrorDecoder` beans active |
+| `no-retry` (`application-no-retry.yml`) | No retry | `app.retry.enabled=false` → `Retryer.NEVER_RETRY` wired instead |
+| `no-error-decoder` (`application-no-error-decoder.yml`) | No retry | `app.retry.error-decoder-enabled=false` → no custom decoder registered |
+
+The last two rows reach the *same observable outcome* (exactly 1 attempt per call) through *different* mechanisms — see "Custom ErrorDecoder" below for why.
 
 ### Custom ErrorDecoder (the actual fix)
 
 ```java
 public class FeignRetryErrorDecoder implements ErrorDecoder {
+    private final Set<Integer> retryableStatuses; // from app.retry.retryable-statuses
+
     @Override
     public Exception decode(String methodKey, Response response) {
         int status = response.status();
-        // Only retry transient gateway/proxy errors — 500 is usually a logic/data
-        // bug, and retrying it just wastes attempts.
-        if (status == 502 || status == 503 || status == 504) {
+        if (retryableStatuses.contains(status)) {
             return new RetryableException(status, "Transient HTTP status: " + status,
                     response.request().httpMethod(), null, null, response.request());
         }
@@ -132,6 +143,8 @@ public class FeignRetryErrorDecoder implements ErrorDecoder {
 ```
 
 Feign's own `Retryer.Default` only intercepts `RetryableException` (I/O-level failures). By default it never sees HTTP 5xx responses — those are already decoded into a `FeignException` before the `Retryer` gets a chance. Mapping the response to `RetryableException` in the `ErrorDecoder` is what makes decoded HTTP errors retryable at all.
+
+This is exactly what `ErrorDecoderRequiredTest` proves: with `app.retry.enabled=true` (Retryer fully wired) but `app.retry.error-decoder-enabled=false` (no custom decoder), a 503 still fails after exactly 1 attempt — the Retryer has nothing to act on. Spring Cloud OpenFeign doesn't expose a `retryable-status-codes` property itself; there's no config-only way to make 5xx retryable without *some* decoder in code. What you get for free via config is: which status codes that decoder treats as retryable (`app.retry.retryable-statuses`), and whether the decoder/retryer are registered at all.
 
 ---
 
@@ -288,12 +301,13 @@ curl -s localhost:8082/downstream/status | jq .   # node-3: should show 9 calls
 ./gradlew test
 ```
 
-6 tests across two classes:
+8 tests across three classes:
 
 | Test class | Property | What it proves |
 |---|---|---|
 | `RetryFormulaTimingTest` | `app.retry.enabled=true` | backoff formula, timeout formula, 503→503→200 recovery, 500 not retried |
-| `RetryDisabledTimingTest` | `app.retry.enabled=false` | exactly 1 attempt, no matter the response |
+| `RetryDisabledTimingTest` | `app.retry.enabled=false` | exactly 1 attempt, no matter the response — Retryer disabled |
+| `ErrorDecoderRequiredTest` | `app.retry.enabled=true`, `app.retry.error-decoder-enabled=false` | exactly 1 attempt even with a fully-enabled Retryer — the decoder is what actually makes 5xx retryable |
 
 **Why WireMock?** The tests need to control what the "downstream" returns without relying on the self-calling app. WireMock runs in-process, responds instantly, and supports stateful scenarios (503→503→200 in sequence).
 

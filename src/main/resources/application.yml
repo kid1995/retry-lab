@@ -39,9 +39,15 @@ app:
     # (application-no-retry.yml) to flip this to false and reproduce the
     # pre-fix Retryer.NEVER_RETRY baseline.
     enabled: true
+    # Independently gates the ErrorDecoder bean — see "no-error-decoder" profile.
+    # Without it, 5xx responses never become RetryableException, so the Retryer
+    # above (even when enabled) has nothing to retry.
+    error-decoder-enabled: true
     max-attempts: 3
     delay-ms: 100          # period — first backoff interval
     max-period-ms: 1000    # maxPeriod — backoff cap (native growth: period × 1.5^(attempt-1))
+    retryable-statuses: [502, 503, 504]  # transient gateway/proxy errors; 500 is deliberately excluded
+    formula-timeout-ms: 1000  # T used only for the illustrative chain-depth formula table/endpoint
   kafka:
     topic: retry-lab-scenarios
     max-poll-interval-ms: 30000  # 30s (scaled from 300s; depth-4 chain ≈ 36s → zombie)

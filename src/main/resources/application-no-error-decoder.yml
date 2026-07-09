@@ -1,0 +1,13 @@
+# Run with: --spring.profiles.active=no-error-decoder
+# Proves the ErrorDecoder is what actually makes 5xx retryable — NOT the Retryer
+# alone. app.retry.enabled stays at its default (true), so the native LoggingRetryer
+# is fully wired up, but without FeignRetryErrorDecoder registered, HTTP 503/504
+# responses decode to a plain FeignException instead of RetryableException — the
+# Retryer never gets a chance to act, and every call fails after exactly 1 attempt.
+#
+# Contrast with the "no-retry" profile, which disables the Retryer bean instead
+# (Retryer.NEVER_RETRY) and produces the same 1-attempt outcome via a different
+# mechanism.
+app:
+  retry:
+    error-decoder-enabled: false

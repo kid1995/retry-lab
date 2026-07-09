@@ -96,17 +96,19 @@ public class ScenarioService {
     public Map<String, Object> calculateFormula(int depth) {
         int maxAttempts = props.retry().maxAttempts();
         long backoffSum = computeBackoffSum();
-        long T = 1000L;
+        long T = props.retry().formulaTimeoutMs();
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("node_id", props.nodeId());
         result.put("config", Map.of(
                 "T_ms", T,
-                "description_T", "connectTimeout(500ms) + readTimeout(500ms) = 1s per attempt",
+                "description_T", "app.retry.formula-timeout-ms — assumed connectTimeout+readTimeout per attempt " +
+                        "for this table (the actual Feign timeout is set separately via spring.cloud.openfeign.*)",
                 "max_attempts", maxAttempts,
                 "backoff_sum_ms", backoffSum,
                 "description_backoff", "native Retryer.Default: period x 1.5^(attempt-1), capped at maxPeriod — " +
-                        "150+225=375ms for period=100ms/maxPeriod=1000ms/attempts=3 (no phantom final backoff)"
+                        backoffSum + "ms for period=" + props.retry().delayMs() + "ms/maxPeriod="
+                        + props.retry().maxPeriodMs() + "ms/attempts=" + maxAttempts + " (no phantom final backoff)"
         ));
         result.put("recursive_formula", "time(n) = " + maxAttempts + " × time(n-1) + " + backoffSum + "ms");
 
@@ -149,7 +151,7 @@ public class ScenarioService {
     public Map<String, Object> triggerViaKafka(Map<String, Object> payload) {
         if (kafkaScenario.isEmpty()) return Map.of("error", "Kafka not configured — start with Kafka broker");
         kafkaScenario.get().sendScenario(payload);
-        long blockMs = formulaMs(1, 1000);
+        long blockMs = formulaMs(1, props.retry().formulaTimeoutMs());
         return Map.of(
                 "sent", true,
                 "topic", "retry-lab-scenarios",
