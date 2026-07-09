@@ -72,7 +72,10 @@ public class ScenarioService {
         long callsBefore = simulationState.getCallCount();
         long start = System.currentTimeMillis();
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("retry_enabled", props.retry().enabled());
+        boolean retryEnabled = props.retry().enabled();
+        boolean errorDecoderEnabled = props.retry().errorDecoderEnabled();
+        result.put("retry_enabled", retryEnabled);
+        result.put("error_decoder_enabled", errorDecoderEnabled);
         try {
             String response = adapter.call(scenarioId);
             result.put("success", true);
@@ -85,12 +88,23 @@ public class ScenarioService {
         long actualAttempts = simulationState.getCallCount() - callsBefore;
         result.put("elapsed_ms", elapsed);
         result.put("actual_attempts", actualAttempts);
-        result.put("lesson", props.retry().enabled()
-                ? "Native Retryer may retry up to " + props.retry().maxAttempts()
-                        + " times — actual_attempts shows how many calls really happened."
-                : "app.retry.enabled=false (Retryer.NEVER_RETRY) — exactly 1 attempt, no matter the response. "
-                        + "Run with --spring.profiles.active=no-retry (or unset it) to switch modes.");
+        result.put("lesson", lessonFor(retryEnabled, errorDecoderEnabled));
         return result;
+    }
+
+    private String lessonFor(boolean retryEnabled, boolean errorDecoderEnabled) {
+        if (!retryEnabled) {
+            return "app.retry.enabled=false (Retryer.NEVER_RETRY) — exactly 1 attempt, no matter the response. "
+                    + "Run with --spring.profiles.active=no-retry (or unset it) to switch modes.";
+        }
+        if (!errorDecoderEnabled) {
+            return "app.retry.error-decoder-enabled=false — the Retryer is fully enabled but has nothing to "
+                    + "act on: without FeignRetryErrorDecoder, a 5xx response decodes to a plain FeignException, "
+                    + "never a RetryableException. Exactly 1 attempt, same as no-retry, via a different mechanism. "
+                    + "Run with --spring.profiles.active=no-error-decoder (or unset it) to switch modes.";
+        }
+        return "Native Retryer may retry up to " + props.retry().maxAttempts()
+                + " times — actual_attempts shows how many calls really happened.";
     }
 
     public Map<String, Object> calculateFormula(int depth) {
