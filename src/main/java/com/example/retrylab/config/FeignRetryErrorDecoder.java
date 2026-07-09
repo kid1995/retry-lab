@@ -7,6 +7,15 @@ import feign.codec.ErrorDecoder;
 import java.util.Date;
 import java.util.Set;
 
+/**
+ * ErrorDecoder.Default only ever produces a RetryableException — the one type
+ * Retryer.Default actually acts on — when the response carries a Retry-After
+ * header; otherwise it returns a plain FeignException that the Retryer never
+ * sees. Most real downstreams (and this lab's DownstreamController simulator)
+ * never send Retry-After on a 5xx, so relying on the default decoder unmodified
+ * would silently disable retry. This decoder bypasses that gate by mapping
+ * app.retry.retryable-statuses to RetryableException unconditionally.
+ */
 public class FeignRetryErrorDecoder implements ErrorDecoder {
 
     private final ErrorDecoder defaultDecoder = new ErrorDecoder.Default();

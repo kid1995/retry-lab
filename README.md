@@ -146,6 +146,27 @@ Feign's own `Retryer.Default` only intercepts `RetryableException` (I/O-level fa
 
 This is exactly what `ErrorDecoderRequiredTest` proves: with `app.retry.enabled=true` (Retryer fully wired) but `app.retry.error-decoder-enabled=false` (no custom decoder), a 503 still fails after exactly 1 attempt — the Retryer has nothing to act on. Spring Cloud OpenFeign doesn't expose a `retryable-status-codes` property itself; there's no config-only way to make 5xx retryable without *some* decoder in code. What you get for free via config is: which status codes that decoder treats as retryable (`app.retry.retryable-statuses`), and whether the decoder/retryer are registered at all.
 
+### Why `ErrorDecoder.Default` alone isn't enough: the `Retry-After` gate
+
+It's tempting to assume the stock `ErrorDecoder.Default` already retries 5xx responses on its own — it doesn't, except in one narrow case. Its actual `decode()` logic:
+
+```java
+// feign.codec.ErrorDecoder.Default
+@Override
+public Exception decode(String methodKey, Response response) {
+    FeignException exception = errorStatus(methodKey, response);
+    Date retryAfter = retryAfterDecoder.apply(firstHeaderPosition(response.headers(), RETRY_AFTER));
+    if (retryAfter != null) {
+        return new RetryableException(
+                response.status(), exception.getMessage(), response.request().httpMethod(),
+                exception, retryAfter, response.request());
+    }
+    return exception; // plain FeignException — the Retryer never sees this
+}
+```
+
+The default decoder only produces a `RetryableException` — the one type `Retryer.Default.continueOrPropagate()` actually acts on — when the downstream response carries a `Retry-After` header. No header, no retry, regardless of status code. Most real APIs (and this lab's own `DownstreamController` simulator) never send `Retry-After` on a 502/503/504, so relying on `ErrorDecoder.Default` unmodified would silently disable retry for exactly the transient-error case this lab targets. `FeignRetryErrorDecoder` exists specifically to bypass that gate: it maps `app.retry.retryable-statuses` to `RetryableException` unconditionally, independent of any `Retry-After` header.
+
 ---
 
 ## Prerequisites
