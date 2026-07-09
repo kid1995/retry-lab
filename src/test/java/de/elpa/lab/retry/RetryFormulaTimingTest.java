@@ -5,6 +5,7 @@ import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import de.elpa.lab.retry.downstream.DownstreamAdapter;
 import de.elpa.lab.retry.stats.CallStats;
 import feign.FeignException;
+import feign.RetryableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -19,23 +20,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Proves the timing formulas empirically using scaled-down values:
+ * Proves the native Feign Retryer.Default timing formula (Approach B, ELPA4-159)
+ * with app.retry.enabled=true (the default — no "no-retry" profile active):
  *
- *   T   = 500ms (Feign connectTimeout + readTimeout = 500+500 = 1000ms total per attempt)
- *   7s  → 700ms (backoff: 100+200+400ms at 1:10 scale)
+ *   T        = 500ms (Feign connectTimeout + readTimeout on localhost ≈ readTimeout only, no TCP latency)
+ *   backoff  = period × 1.5^(attempt-1), capped at maxPeriod — period=100ms, maxPeriod=1000ms, attempts=3
+ *              → 150ms (attempt 2) + 225ms (attempt 3) = 375ms
+ *              (unlike spring-retry, there is no phantom final backoff — the last failed attempt throws immediately)
  *
- * Formulas proved:
- *   Depth-1 backoff only:  ~700ms  (T≈0 because WireMock 503 is immediate)
- *   Depth-1 with timeout:  3T + 700ms = 3×1000ms + 700ms = 3700ms
- *   Recovery scenario:     3 attempts, 3rd succeeds
- *   No-retry baseline:     1 attempt, immediate failure
+ * These are the ACTUAL production values from papierantrag-eingang, not scaled-down lab numbers.
+ * See RetryDisabledTimingTest for the app.retry.enabled=false (no-retry profile) baseline.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {
                 "app.node-id=test-node",
+                "app.retry.enabled=true",
                 "app.retry.max-attempts=3",
                 "app.retry.delay-ms=100",
-                "app.retry.multiplier=2.0",
+                "app.retry.max-period-ms=1000",
                 "app.kafka.topic=retry-lab-test",
                 "app.kafka.max-poll-interval-ms=30000",
                 "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration"
@@ -64,62 +66,50 @@ class RetryFormulaTimingTest {
     }
 
     /**
-     * Proves the 700ms backoff formula.
+     * Proves the 375ms backoff formula (period=100, maxPeriod=1000, attempts=3).
      * T ≈ 0 (WireMock returns 503 immediately, no network delay).
-     * Elapsed ≈ backoffSum = 100 + 200 + 400 = 700ms.
      */
     @Test
-    void backoffFormula_proves_700ms_when_immediate503() {
-        wireMock.stubFor(get("/downstream/response")
-                .willReturn(status(503)));
+    void backoffFormula_proves_375ms_when_immediate503() {
+        wireMock.stubFor(get("/downstream/response").willReturn(status(503)));
 
         long start = System.currentTimeMillis();
-        assertThatThrownBy(() -> adapter.callWithRetry("FORMULA-TEST-BACKOFF"))
-                .isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> adapter.call("FORMULA-TEST-BACKOFF"))
+                .isInstanceOf(RetryableException.class);
         long elapsed = System.currentTimeMillis() - start;
 
-        // Spring Retry skips the backoff AFTER the last failure.
-        // So with maxAttempts=3: only 2 backoffs → 100 + 200 = 300ms (not 100+200+400=700ms).
-        // The vault formula uses 7s as a PESSIMISTIC upper bound including the phantom last backoff.
-        // Real behavior: ~300ms. Allow ±150ms for CI noise.
         assertThat(elapsed)
-                .as("Backoff-only elapsed (T≈0, 2 backoffs): expected 250–500ms, got %dms", elapsed)
-                .isBetween(250L, 500L);
-
-        // Exactly 3 HTTP calls made (= maxAttempts)
-        wireMock.verify(3, getRequestedFor(urlEqualTo("/downstream/response")));
-    }
-
-    /**
-     * Proves the 3T + 700ms formula.
-     * WireMock delays 2000ms > Feign readTimeout 500ms → RetryableException (timeout) each attempt.
-     * T = connectTimeout + readTimeout = 500 + 500 = 1000ms
-     * Expected: 3 × 1000ms + 700ms = 3700ms
-     */
-    @Test
-    void timeoutFormula_proves_3T_plus_700ms() {
-        wireMock.stubFor(get("/downstream/response")
-                .willReturn(ok().withBody("should not arrive").withFixedDelay(2000)));  // 2s > T=1s
-
-        long start = System.currentTimeMillis();
-        assertThatThrownBy(() -> adapter.callWithRetry("FORMULA-TEST-TIMEOUT"))
-                .isInstanceOf(RuntimeException.class);
-        long elapsed = System.currentTimeMillis() - start;
-
-        // T = Feign read-timeout = 500ms (connect to localhost is instant, no TCP latency).
-        // 3×T + 2 real backoffs = 3×500 + (100+200) = 1800ms. Allow ±300ms for CI noise.
-        // NOTE: In production with real TCP (5s+5s=10s), this would be 3×10000 + 7000 = 37000ms.
-        assertThat(elapsed)
-                .as("3T+backoff formula: expected 1450–2100ms, got %dms", elapsed)
-                .isBetween(1450L, 2100L);
+                .as("Native Retryer backoff (150+225=375ms): expected 300-500ms, got %dms", elapsed)
+                .isBetween(300L, 500L);
 
         wireMock.verify(3, getRequestedFor(urlEqualTo("/downstream/response")));
     }
 
     /**
-     * Proves spring-retry can recover from 5xx responses.
-     * OpenFeign's own Retryer cannot retry FeignException subclasses (only RetryableException).
-     * spring-retry CAN because it intercepts at the adapter level after Feign has decoded the response.
+     * Proves T (Feign read-timeout) contributes per attempt.
+     * WireMock delays 2000ms > Feign readTimeout=500ms → RetryableException (timeout) on each attempt.
+     * Expected: 3×500ms (timeouts) + 375ms (backoff) ≈ 1875ms.
+     */
+    @Test
+    void timeoutFormula_proves_3T_plus_backoff() {
+        wireMock.stubFor(get("/downstream/response")
+                .willReturn(ok().withBody("should not arrive").withFixedDelay(2000)));
+
+        long start = System.currentTimeMillis();
+        assertThatThrownBy(() -> adapter.call("FORMULA-TEST-TIMEOUT"))
+                .isInstanceOf(RetryableException.class);
+        long elapsed = System.currentTimeMillis() - start;
+
+        assertThat(elapsed)
+                .as("3T+backoff formula: expected 1600-2200ms, got %dms", elapsed)
+                .isBetween(1600L, 2200L);
+
+        wireMock.verify(3, getRequestedFor(urlEqualTo("/downstream/response")));
+    }
+
+    /**
+     * Proves the native Retryer (via FeignRetryErrorDecoder mapping 502/503/504 to
+     * RetryableException) recovers from 503 → 503 → 200, with no spring-retry or AOP.
      */
     @Test
     void withRetry_recovers_503_503_200() {
@@ -133,41 +123,23 @@ class RetryFormulaTimingTest {
                 .inScenario("503-503-200").whenScenarioStateIs("third")
                 .willReturn(ok().withBody("{\"id\":\"ELPA-test\"}")));
 
-        String result = adapter.callWithRetry("RECOVERY-TEST");
+        String result = adapter.call("RECOVERY-TEST");
 
         assertThat(result).contains("ELPA");
         wireMock.verify(3, getRequestedFor(urlEqualTo("/downstream/response")));
     }
 
     /**
-     * Proves that without spring-retry, 503 fails immediately — exactly 1 attempt.
-     * This is the baseline that shows WHY spring-retry is needed.
-     */
-    @Test
-    void withoutRetry_fails_immediately_on_503() {
-        wireMock.stubFor(get("/downstream/response")
-                .willReturn(status(503)));
-
-        assertThatThrownBy(() -> adapter.callWithoutRetry("NO-RETRY-TEST"))
-                .isInstanceOf(FeignException.ServiceUnavailable.class);
-
-        // Only 1 request — no retry attempted
-        wireMock.verify(1, getRequestedFor(urlEqualTo("/downstream/response")));
-    }
-
-    /**
-     * Proves that 500 Internal Server Error is NOT retried (it's excluded from retry map).
-     * 500 is usually a logic/data bug — retrying wastes attempts and can cause duplicate side effects.
+     * Proves 500 Internal Server Error is NOT retried — FeignRetryErrorDecoder only maps
+     * 502/503/504 to RetryableException; 500 falls through to the default decoder.
      */
     @Test
     void withRetry_does_NOT_retry_500_InternalServerError() {
-        wireMock.stubFor(get("/downstream/response")
-                .willReturn(status(500)));
+        wireMock.stubFor(get("/downstream/response").willReturn(status(500)));
 
-        assertThatThrownBy(() -> adapter.callWithRetry("NO-RETRY-500-TEST"))
-                .isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> adapter.call("NO-RETRY-500-TEST"))
+                .isInstanceOf(FeignException.InternalServerError.class);
 
-        // Only 1 request — 500 is not in the retry exception map
         wireMock.verify(1, getRequestedFor(urlEqualTo("/downstream/response")));
     }
 }

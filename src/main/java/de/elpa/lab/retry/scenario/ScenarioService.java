@@ -36,93 +36,60 @@ public class ScenarioService {
         this.kafkaScenario = kafkaScenario;
     }
 
-    public Map<String, Object> runNoRetry503() {
-        banner("NO-RETRY on HTTP 503", "Expected: immediate failure, exactly 1 attempt");
+    /**
+     * Runs a single downstream 503. Whether it's retried depends entirely on the
+     * currently active Retryer bean (app.retry.enabled — see FeignRetryConfiguration).
+     * Reports the ACTUAL number of downstream calls observed, not an assumption.
+     */
+    public Map<String, Object> run503() {
+        banner("HTTP 503", "retry.enabled=" + props.retry().enabled());
         simulationState.configure(List.of(), 503, 0);
+        return execute("SCENARIO-503");
+    }
+
+    /** 503 → 503 → 200. Only recovers if retry is currently enabled. */
+    public Map<String, Object> runRecovery() {
+        banner("503 → 503 → 200", "retry.enabled=" + props.retry().enabled());
+        simulationState.configure(List.of(503, 503, 200), 200, 0);
+        return execute("SCENARIO-RECOVERY");
+    }
+
+    /** Always 503 — exhausts all attempts (or fails on the first, if retry is disabled). */
+    public Map<String, Object> runExhaustion() {
+        banner("Always 503 (exhaustion)", "retry.enabled=" + props.retry().enabled());
+        simulationState.configure(List.of(), 503, 0);
+        return execute("SCENARIO-EXHAUSTION");
+    }
+
+    /** Downstream sleeps longer than Feign's read-timeout on every call. */
+    public Map<String, Object> runSlowDownstream(int downstreamDelayMs) {
+        banner("Slow downstream", "delay=" + downstreamDelayMs + "ms, retry.enabled=" + props.retry().enabled());
+        simulationState.configure(List.of(), 200, downstreamDelayMs);
+        return execute("SCENARIO-SLOW");
+    }
+
+    private Map<String, Object> execute(String scenarioId) {
+        long callsBefore = simulationState.getCallCount();
         long start = System.currentTimeMillis();
         Map<String, Object> result = new LinkedHashMap<>();
+        result.put("retry_enabled", props.retry().enabled());
         try {
-            adapter.callWithoutRetry("NO-RETRY-503");
+            String response = adapter.call(scenarioId);
             result.put("success", true);
+            result.put("response", response);
         } catch (FeignException e) {
             result.put("success", false);
             result.put("http_status", e.status());
-            result.put("elapsed_ms", System.currentTimeMillis() - start);
-            result.put("attempts", 1);
-            result.put("lesson", "Spring Cloud OpenFeign uses Retryer.NEVER_RETRY by default. " +
-                    "503 propagates as FeignException.ServiceUnavailable immediately. " +
-                    "Without spring-retry there is NO way to retry 5xx responses.");
         }
-        return result;
-    }
-
-    public Map<String, Object> runWithRetry503ThenSuccess() {
-        banner("WITH-RETRY: 503 → 503 → 200", "Expected: 2 failures then success on attempt 3");
-        simulationState.configure(List.of(503, 503, 200), 200, 0);
-        long start = System.currentTimeMillis();
-        Map<String, Object> result = new LinkedHashMap<>();
-        try {
-            String response = adapter.callWithRetry("WITH-RETRY-503-503-200");
-            result.put("success", true);
-            result.put("response", response);
-            result.put("elapsed_ms", System.currentTimeMillis() - start);
-            result.put("attempts", 3);
-            result.put("lesson", "spring-retry intercepted 2x FeignException.ServiceUnavailable. " +
-                    "OpenFeign's own Retryer cannot do this — it only handles RetryableException (I/O), " +
-                    "not decoded HTTP 5xx responses.");
-        } catch (Exception e) {
-            result.put("success", false);
-            result.put("error", e.getMessage());
-        }
-        return result;
-    }
-
-    public Map<String, Object> runWithRetryAlways503() {
-        int max = props.retry().maxAttempts();
-        banner("WITH-RETRY: always 503 (exhaustion)", "Expected: " + max + " attempts, then failure. Observe elapsed ≈ backoff sum");
-        simulationState.configure(List.of(), 503, 0);
-        long start = System.currentTimeMillis();
-        Map<String, Object> result = new LinkedHashMap<>();
-        try {
-            adapter.callWithRetry("WITH-RETRY-ALWAYS-503");
-            result.put("success", true);
-        } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - start;
-            long backoff = computeBackoffSum();
-            result.put("success", false);
-            result.put("elapsed_ms", elapsed);
-            result.put("max_attempts", max);
-            result.put("backoff_sum_ms", backoff);
-            result.put("lesson", "All " + max + " attempts exhausted. Elapsed ≈ backoff sum (" + backoff + "ms). " +
-                    "Add T (timeout) per attempt when downstream is slow (see /scenario/with-retry/slow).");
-        }
-        return result;
-    }
-
-    public Map<String, Object> runWithRetrySlowDownstream(int downstreamDelayMs) {
-        banner("WITH-RETRY: slow downstream", "Feign read-timeout=500ms < delay=" + downstreamDelayMs + "ms → timeout → RetryableException → retry");
-        simulationState.configure(List.of(), 200, downstreamDelayMs);
-        long start = System.currentTimeMillis();
-        Map<String, Object> result = new LinkedHashMap<>();
-        try {
-            String response = adapter.callWithRetry("WITH-RETRY-SLOW");
-            result.put("success", true);
-            result.put("response", response);
-            result.put("elapsed_ms", System.currentTimeMillis() - start);
-            result.put("note", "Downstream responded before timeout. Try a higher delayMs than 1000ms.");
-        } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - start;
-            long T = 1000L;
-            long backoff = computeBackoffSum();
-            result.put("success", false);
-            result.put("elapsed_ms", elapsed);
-            result.put("formula_production", "3×T + backoff = 3×" + T + "ms + " + backoff + "ms = " + (3 * T + backoff) + "ms  (T=connectTimeout+readTimeout on real TCP)");
-            result.put("formula_localhost", "3×readTimeout + backoff = 3×500ms + " + backoff + "ms = " + (3 * 500 + backoff) + "ms  (connect is instant on localhost)");
-            result.put("actual_elapsed_ms", elapsed);
-            result.put("lesson", "RetryableException (I/O timeout) is caught by RetryTemplate. " +
-                    "On localhost, T≈readTimeout=500ms (no TCP latency). " +
-                    "In production with real TCP, T=connectTimeout+readTimeout=" + T + "ms and the chain formula grows accordingly.");
-        }
+        long elapsed = System.currentTimeMillis() - start;
+        long actualAttempts = simulationState.getCallCount() - callsBefore;
+        result.put("elapsed_ms", elapsed);
+        result.put("actual_attempts", actualAttempts);
+        result.put("lesson", props.retry().enabled()
+                ? "Native Retryer (ELPA4-159 Approach B) may retry up to " + props.retry().maxAttempts()
+                        + " times — actual_attempts shows how many calls really happened."
+                : "app.retry.enabled=false (Retryer.NEVER_RETRY) — exactly 1 attempt, no matter the response. "
+                        + "Run with --spring.profiles.active=no-retry (or unset it) to switch modes.");
         return result;
     }
 
@@ -138,7 +105,8 @@ public class ScenarioService {
                 "description_T", "connectTimeout(500ms) + readTimeout(500ms) = 1s per attempt",
                 "max_attempts", maxAttempts,
                 "backoff_sum_ms", backoffSum,
-                "description_backoff", "100+200+400=700ms (scaled from 1s+2s+4s=7s)"
+                "description_backoff", "native Retryer.Default: period x 1.5^(attempt-1), capped at maxPeriod — " +
+                        "150+225=375ms for period=100ms/maxPeriod=1000ms/attempts=3 (no phantom final backoff)"
         ));
         result.put("recursive_formula", "time(n) = " + maxAttempts + " × time(n-1) + " + backoffSum + "ms");
 
@@ -186,8 +154,9 @@ public class ScenarioService {
                 "sent", true,
                 "topic", "retry-lab-scenarios",
                 "payload", payload,
+                "retry_enabled", props.retry().enabled(),
                 "kafka_consumer_will_block_ms", blockMs,
-                "note", "Consumer thread blocks for ~" + blockMs + "ms during retry (depth-1 formula)."
+                "note", "Consumer thread blocks for ~" + blockMs + "ms during retry (depth-1 formula, if retry is enabled)."
         );
     }
 
@@ -199,12 +168,18 @@ public class ScenarioService {
         return (long) maxAttempts * formulaMs(depth - 1, T) + backoffSum;
     }
 
+    /**
+     * Native Feign Retryer.Default growth: interval = period × 1.5^(attempt-1), capped at maxPeriod.
+     * Only (maxAttempts-1) sleeps happen — the last failed attempt throws immediately, no phantom backoff.
+     */
     private long computeBackoffSum() {
+        long period = props.retry().delayMs();
+        long maxPeriod = props.retry().maxPeriodMs();
+        int maxAttempts = props.retry().maxAttempts();
         long sum = 0;
-        long interval = props.retry().delayMs();
-        for (int i = 0; i < props.retry().maxAttempts(); i++) {
-            sum += interval;
-            interval = (long) (interval * props.retry().multiplier());
+        for (int attempt = 2; attempt <= maxAttempts; attempt++) {
+            long interval = (long) (period * Math.pow(1.5, attempt - 1));
+            sum += Math.min(interval, maxPeriod);
         }
         return sum;
     }

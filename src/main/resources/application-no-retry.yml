@@ -1,0 +1,5 @@
+# Run with: --spring.profiles.active=no-retry
+# Reproduces the pre-ELPA4-159 baseline: Retryer.NEVER_RETRY, exactly 1 attempt per call.
+app:
+  retry:
+    enabled: false

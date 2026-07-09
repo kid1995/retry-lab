@@ -1,8 +1,8 @@
 package de.elpa.lab.retry.kafka;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import de.elpa.lab.retry.downstream.DownstreamAdapter;
 import de.elpa.lab.retry.downstream.SimulationState;
 import de.elpa.lab.retry.stats.CallStats;
@@ -47,7 +47,7 @@ public class KafkaScenario {
             String message = objectMapper.writeValueAsString(payload);
             kafkaTemplate.send(TOPIC, message);
             log.info("📨 Sent Kafka message → topic={}: {}", TOPIC, message);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new RuntimeException("Failed to serialize Kafka message", e);
         }
     }
@@ -58,22 +58,15 @@ public class KafkaScenario {
         long start = System.currentTimeMillis();
         try {
             Map<String, Object> payload = objectMapper.readValue(message, new TypeReference<>() {});
-            String scenario = (String) payload.getOrDefault("scenario", "with-retry");
             int failCount = ((Number) payload.getOrDefault("failCount", 2)).intValue();
             int delayMs = ((Number) payload.getOrDefault("delayMs", 0)).intValue();
 
-            if ("no-retry".equals(scenario)) {
-                simulationState.configure(List.of(), 503, delayMs);
-                log.info("🎬 Kafka scenario: NO-RETRY (expecting immediate failure)");
-                downstreamAdapter.callWithoutRetry("KAFKA-NO-RETRY");
-            } else {
-                List<Integer> seq = new ArrayList<>();
-                for (int i = 0; i < failCount; i++) seq.add(503);
-                simulationState.configure(seq, 200, delayMs);
-                log.info("🎬 Kafka scenario: WITH-RETRY ({}x 503 then 200)", failCount);
-                String result = downstreamAdapter.callWithRetry("KAFKA-WITH-RETRY");
-                log.info("🏁 Kafka scenario completed in {}ms: {}", System.currentTimeMillis() - start, result);
-            }
+            List<Integer> seq = new ArrayList<>();
+            for (int i = 0; i < failCount; i++) seq.add(503);
+            simulationState.configure(seq, 200, delayMs);
+            log.info("🎬 Kafka scenario: {}x 503 then 200 (whether it recovers depends on app.retry.enabled)", failCount);
+            String result = downstreamAdapter.call("KAFKA-SCENARIO");
+            log.info("🏁 Kafka scenario completed in {}ms: {}", System.currentTimeMillis() - start, result);
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - start;
             log.error("💥 Kafka scenario FAILED after {}ms — {}", elapsed, e.getMessage());

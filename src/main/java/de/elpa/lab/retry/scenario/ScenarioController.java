@@ -14,22 +14,26 @@ public class ScenarioController {
         this.service = service;
     }
 
-    /** Shows: OpenFeign alone fails immediately on 503 — no retry */
-    @GetMapping("/no-retry/503")
-    public Map<String, Object> noRetry503() { return service.runNoRetry503(); }
+    /**
+     * Shows a single HTTP 503. With retry enabled (default), the native Retryer
+     * retries transparently. Restart with --spring.profiles.active=no-retry to see
+     * the pre-ELPA4-159 baseline (Retryer.NEVER_RETRY) — check "actual_attempts".
+     */
+    @GetMapping("/503")
+    public Map<String, Object> scenario503() { return service.run503(); }
 
-    /** Shows: spring-retry recovers from 503 → 503 → 200 */
-    @GetMapping("/with-retry/503-503-200")
-    public Map<String, Object> withRetry503Then200() { return service.runWithRetry503ThenSuccess(); }
+    /** Shows: retry recovers from 503 → 503 → 200 (only when retry.enabled=true) */
+    @GetMapping("/recovery")
+    public Map<String, Object> recovery() { return service.runRecovery(); }
 
-    /** Shows: all attempts exhausted — observe elapsed ≈ 3T+backoff */
-    @GetMapping("/with-retry/always-503")
-    public Map<String, Object> withRetryAlways503() { return service.runWithRetryAlways503(); }
+    /** Shows: all attempts exhausted — observe elapsed ≈ 3T+backoff (if retry enabled) */
+    @GetMapping("/exhaustion")
+    public Map<String, Object> exhaustion() { return service.runExhaustion(); }
 
-    /** Shows: timeout (T) contributes to 3T+backoff total */
-    @GetMapping("/with-retry/slow")
-    public Map<String, Object> withRetrySlow(@RequestParam(defaultValue = "2000") int downstreamDelayMs) {
-        return service.runWithRetrySlowDownstream(downstreamDelayMs);
+    /** Shows: timeout (T) contributes to 3T+backoff total (if retry enabled) */
+    @GetMapping("/slow")
+    public Map<String, Object> slow(@RequestParam(defaultValue = "2000") int downstreamDelayMs) {
+        return service.runSlowDownstream(downstreamDelayMs);
     }
 
     /** Shows formula table for chain depth N */

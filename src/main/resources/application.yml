@@ -34,9 +34,14 @@ app:
   # Override via: --app.downstream-url=http://localhost:8081 for chain demo.
   downstream-url: http://localhost:${server.port}
   retry:
+    # These are the ACTUAL production values from ELPA4-159 (papierantrag-eingang),
+    # not scaled-down lab numbers — Retryer.Default(period, maxPeriod, maxAttempts).
+    # Activate the "no-retry" profile (application-no-retry.yml) to flip this to
+    # false and reproduce the pre-ELPA4-159 Retryer.NEVER_RETRY baseline.
+    enabled: true
     max-attempts: 3
-    delay-ms: 100        # 100ms = 1s at 1:10 scale (production: 1000ms)
-    multiplier: 2.0      # backoff: 100+200+400 = 700ms (scaled from 7s)
+    delay-ms: 100          # period — first backoff interval
+    max-period-ms: 1000    # maxPeriod — backoff cap (native growth: period × 1.5^(attempt-1))
   kafka:
     topic: retry-lab-scenarios
     max-poll-interval-ms: 30000  # 30s (scaled from 300s; depth-4 chain ≈ 36s → zombie)
@@ -53,5 +58,4 @@ management:
 logging:
   level:
     de.elpa.lab.retry: DEBUG
-    org.springframework.retry: DEBUG
     org.springframework.kafka: INFO

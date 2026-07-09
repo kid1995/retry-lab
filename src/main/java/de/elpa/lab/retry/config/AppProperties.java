@@ -9,6 +9,6 @@ public record AppProperties(
         Retry retry,
         Kafka kafka
 ) {
-    public record Retry(int maxAttempts, long delayMs, double multiplier) {}
+    public record Retry(boolean enabled, int maxAttempts, long delayMs, long maxPeriodMs) {}
     public record Kafka(String topic, long maxPollIntervalMs) {}
 }
