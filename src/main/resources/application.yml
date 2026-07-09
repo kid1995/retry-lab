@@ -6,7 +6,7 @@ server:
 
 spring:
   application:
-    name: elpa-retry-lab
+    name: retry-lab
   kafka:
     bootstrap-servers: localhost:9092
     consumer:
@@ -52,6 +52,6 @@ management:
 
 logging:
   level:
-    de.elpa.lab.retry: DEBUG
+    com.example.retrylab: DEBUG
     org.springframework.retry: DEBUG
     org.springframework.kafka: INFO

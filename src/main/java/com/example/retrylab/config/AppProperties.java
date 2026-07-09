@@ -1,4 +1,4 @@
-package de.elpa.lab.retry.config;
+package com.example.retrylab.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 

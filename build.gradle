@@ -4,7 +4,7 @@ plugins {
     id 'java'
 }
 
-group = 'de.elpa.lab'
+group = 'com.example.retrylab'
 version = '0.0.1'
 java.sourceCompatibility = JavaVersion.VERSION_21
 

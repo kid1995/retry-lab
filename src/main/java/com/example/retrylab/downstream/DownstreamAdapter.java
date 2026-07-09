@@ -1,7 +1,7 @@
-package de.elpa.lab.retry.downstream;
+package com.example.retrylab.downstream;
 
-import de.elpa.lab.retry.config.AppProperties;
-import de.elpa.lab.retry.stats.CallStats;
+import com.example.retrylab.config.AppProperties;
+import com.example.retrylab.stats.CallStats;
 import feign.FeignException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

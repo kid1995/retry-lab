@@ -1,9 +1,9 @@
-package de.elpa.lab.retry;
+package com.example.retrylab;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
-import de.elpa.lab.retry.downstream.DownstreamAdapter;
-import de.elpa.lab.retry.stats.CallStats;
+import com.example.retrylab.downstream.DownstreamAdapter;
+import com.example.retrylab.stats.CallStats;
 import feign.FeignException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -131,11 +131,11 @@ class RetryFormulaTimingTest {
                 .willReturn(status(503)).willSetStateTo("third"));
         wireMock.stubFor(get("/downstream/response")
                 .inScenario("503-503-200").whenScenarioStateIs("third")
-                .willReturn(ok().withBody("{\"id\":\"ELPA-test\"}")));
+                .willReturn(ok().withBody("{\"id\":\"SIM-test\"}")));
 
         String result = adapter.callWithRetry("RECOVERY-TEST");
 
-        assertThat(result).contains("ELPA");
+        assertThat(result).contains("SIM");
         wireMock.verify(3, getRequestedFor(urlEqualTo("/downstream/response")));
     }
 

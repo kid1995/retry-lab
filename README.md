@@ -1,8 +1,12 @@
-# elpa-retry-lab
+# retry-lab (spring-retry approach)
 
-A self-contained Spring Boot lab for experimenting with HTTP retry strategies, Kafka consumer resilience, and retry storm formulas. Built to answer one question from ELPA4-159:
+A self-contained Spring Boot lab for experimenting with HTTP retry strategies, Kafka consumer resilience, and retry storm formulas. Built to answer one question:
 
-> **Does spring-retry genuinely improve resilience, or is OpenFeign's default retry enough?**
+> **Does `spring-retry` genuinely improve resilience, or is OpenFeign's default retry enough?**
+
+This branch implements the **`spring-retry` + AOP** approach: wraps the Feign call in a `RetryTemplate`, which can retry `FeignException` subclasses (decoded HTTP 5xx responses) that OpenFeign's own `Retryer` cannot see.
+
+See the `main` branch for the alternative: a custom `ErrorDecoder` + native OpenFeign `Retryer.Default`, with no `spring-retry` dependency at all.
 
 ---
 
@@ -11,7 +15,7 @@ A self-contained Spring Boot lab for experimenting with HTTP retry strategies, K
 | Claim | Evidence |
 |---|---|
 | Spring Cloud OpenFeign defaults to `Retryer.NEVER_RETRY` | `GET /scenario/no-retry/503` fails in ~20ms, 1 attempt |
-| spring-retry can catch `FeignException.ServiceUnavailable` (503) | `GET /scenario/with-retry/503-503-200` recovers on 3rd attempt |
+| `spring-retry` can catch `FeignException.ServiceUnavailable` (503) | `GET /scenario/with-retry/503-503-200` recovers on 3rd attempt |
 | Retry storm: calls to deepest node = `maxAttempts^(depth-1)` | `GET /scenario/storm/4` shows 27 calls |
 | Chain depth ≥ 3 risks Kafka zombie consumer (exceed `max.poll.interval.ms`) | `GET /scenario/formula/4` shows ❌ at depth 3 |
 
@@ -24,7 +28,7 @@ A self-contained Spring Boot lab for experimenting with HTTP retry strategies, K
 | `spring-boot-starter-web` | REST endpoints for scenarios, simulation, and stats |
 | `spring-cloud-starter-openfeign` | HTTP client to call the downstream (or self). Demonstrates `Retryer.NEVER_RETRY` default |
 | `spring-retry` | Wraps Feign call in `RetryTemplate` — catches `FeignException` subclasses that OpenFeign cannot retry |
-| `spring-boot-starter-aop` | Required by spring-retry's `@Retryable` support (unused in lab but needed on classpath) |
+| `spring-boot-starter-aop` | Required by spring-retry's `@Retryable` support (unused in this lab, but needed on classpath) |
 | `spring-kafka` | Kafka producer + listener. Shows how the retry blocks the consumer thread |
 | `micrometer-registry-prometheus` | Metrics at `/actuator/prometheus` for future dashboarding |
 | `wiremock-standalone` (test) | Simulates slow/failing downstream in timing tests without network |
@@ -34,10 +38,10 @@ A self-contained Spring Boot lab for experimenting with HTTP retry strategies, K
 ## Project structure
 
 ```
-elpa-retry-lab/
+retry-lab/
 ├── docker-compose.yml               # Kafka (apache/kafka:4.3.0, KRaft mode — no ZooKeeper)
 ├── build.gradle
-├── src/main/java/de/elpa/lab/retry/
+├── src/main/java/com/example/retrylab/
 │   ├── RetryLabApplication.java     # @SpringBootApplication + @EnableFeignClients + @EnableRetry
 │   │
 │   ├── config/
@@ -66,7 +70,7 @@ elpa-retry-lab/
 │   ├── application.yml              # All config (ports, timeouts, retry params, Kafka)
 │   └── logback-spring.xml           # Colored console output with node-id tag
 │
-└── src/test/java/de/elpa/lab/retry/
+└── src/test/java/com/example/retrylab/
     └── RetryFormulaTimingTest.java  # 5 tests: prove backoff timing + retry counts with WireMock
 ```
 
@@ -100,7 +104,7 @@ curl → ScenarioController → ScenarioService
 app:
   retry:
     max-attempts: 3
-    delay-ms: 100       # → production: 1000ms
+    delay-ms: 100       # → representative production value: 1000ms
     multiplier: 2.0     # backoff: 100 + 200 = 300ms (last sleep skipped)
 
 spring.cloud.openfeign.client.config.downstream:
@@ -124,7 +128,7 @@ Map.of(
 
 ## Prerequisites
 
-- Java 21+ (tested on 25)
+- Java 21+
 - Gradle (wrapper included: `./gradlew`)
 - Docker (for Kafka)
 
@@ -143,7 +147,7 @@ docker compose up -d kafka
 # 3. Run scenarios (see Scenario Reference below)
 ```
 
-If port 9092 is already in use by another Kafka instance (e.g. papierantrag-eingang), skip step 1 — the app will connect to the existing broker.
+If port 9092 is already in use by another Kafka instance, skip step 1 — the app will connect to the existing broker.
 
 ---
 
@@ -256,16 +260,16 @@ Node 1 (8080) → Node 2 (8081) → Node 3 (8082, self-simulating)
 ./gradlew bootJar
 
 # Start node 3 (the "real" downstream — configure it to fail)
-java -jar build/libs/elpa-retry-lab-0.0.1.jar \
+java -jar build/libs/retry-lab-0.0.1.jar \
   --server.port=8082 --app.node-id=node-3 &
 
 # Start node 2 (middle hop)
-java -jar build/libs/elpa-retry-lab-0.0.1.jar \
+java -jar build/libs/retry-lab-0.0.1.jar \
   --server.port=8081 --app.node-id=node-2 \
   --app.downstream-url=http://localhost:8082 &
 
 # Start node 1 (entry point)
-java -jar build/libs/elpa-retry-lab-0.0.1.jar \
+java -jar build/libs/retry-lab-0.0.1.jar \
   --server.port=8080 --app.node-id=node-1 \
   --app.downstream-url=http://localhost:8081 &
 

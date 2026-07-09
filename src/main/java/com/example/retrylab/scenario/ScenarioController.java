@@ -1,4 +1,4 @@
-package de.elpa.lab.retry.scenario;
+package com.example.retrylab.scenario;
 
 import org.springframework.web.bind.annotation.*;
 

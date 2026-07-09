@@ -1,11 +1,11 @@
-package de.elpa.lab.retry.kafka;
+package com.example.retrylab.kafka;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import de.elpa.lab.retry.downstream.DownstreamAdapter;
-import de.elpa.lab.retry.downstream.SimulationState;
-import de.elpa.lab.retry.stats.CallStats;
+import com.example.retrylab.downstream.DownstreamAdapter;
+import com.example.retrylab.downstream.SimulationState;
+import com.example.retrylab.stats.CallStats;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;

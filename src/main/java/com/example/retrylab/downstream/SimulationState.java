@@ -1,4 +1,4 @@
-package de.elpa.lab.retry.downstream;
+package com.example.retrylab.downstream;
 
 import org.springframework.stereotype.Component;
 
