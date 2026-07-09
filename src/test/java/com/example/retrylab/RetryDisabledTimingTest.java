@@ -1,8 +1,8 @@
-package de.elpa.lab.retry;
+package com.example.retrylab;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
-import de.elpa.lab.retry.downstream.DownstreamAdapter;
-import de.elpa.lab.retry.stats.CallStats;
+import com.example.retrylab.downstream.DownstreamAdapter;
+import com.example.retrylab.stats.CallStats;
 import feign.RetryableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,7 +17,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMoc
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Proves the pre-ELPA4-159 baseline: with app.retry.enabled=false (equivalent to
+ * Proves the pre-fix baseline: with app.retry.enabled=false (equivalent to
  * running with --spring.profiles.active=no-retry), FeignRetryConfiguration wires
  * Retryer.NEVER_RETRY instead of the native LoggingRetryer — a 503 fails after
  * exactly 1 attempt, no matter how many times it's configured to fail.

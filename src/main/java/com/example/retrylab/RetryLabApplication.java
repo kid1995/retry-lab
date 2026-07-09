@@ -1,6 +1,6 @@
-package de.elpa.lab.retry;
+package com.example.retrylab;
 
-import de.elpa.lab.retry.config.AppProperties;
+import com.example.retrylab.config.AppProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;

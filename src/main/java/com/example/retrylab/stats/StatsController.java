@@ -1,4 +1,4 @@
-package de.elpa.lab.retry.stats;
+package com.example.retrylab.stats;
 
 import org.springframework.web.bind.annotation.*;
 

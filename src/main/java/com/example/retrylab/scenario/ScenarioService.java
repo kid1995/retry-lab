@@ -1,10 +1,10 @@
-package de.elpa.lab.retry.scenario;
+package com.example.retrylab.scenario;
 
-import de.elpa.lab.retry.config.AppProperties;
-import de.elpa.lab.retry.downstream.DownstreamAdapter;
-import de.elpa.lab.retry.downstream.SimulationState;
-import de.elpa.lab.retry.kafka.KafkaScenario;
-import de.elpa.lab.retry.stats.CallStats;
+import com.example.retrylab.config.AppProperties;
+import com.example.retrylab.downstream.DownstreamAdapter;
+import com.example.retrylab.downstream.SimulationState;
+import com.example.retrylab.kafka.KafkaScenario;
+import com.example.retrylab.stats.CallStats;
 import feign.FeignException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,7 +86,7 @@ public class ScenarioService {
         result.put("elapsed_ms", elapsed);
         result.put("actual_attempts", actualAttempts);
         result.put("lesson", props.retry().enabled()
-                ? "Native Retryer (ELPA4-159 Approach B) may retry up to " + props.retry().maxAttempts()
+                ? "Native Retryer may retry up to " + props.retry().maxAttempts()
                         + " times — actual_attempts shows how many calls really happened."
                 : "app.retry.enabled=false (Retryer.NEVER_RETRY) — exactly 1 attempt, no matter the response. "
                         + "Run with --spring.profiles.active=no-retry (or unset it) to switch modes.");

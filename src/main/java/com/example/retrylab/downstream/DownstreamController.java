@@ -1,6 +1,6 @@
-package de.elpa.lab.retry.downstream;
+package com.example.retrylab.downstream;
 
-import de.elpa.lab.retry.stats.CallStats;
+import com.example.retrylab.stats.CallStats;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -50,7 +50,7 @@ public class DownstreamController {
         log.info("📤 [downstream call #{}] → HTTP {}", callNo, status);
 
         if (status == 200) {
-            String id = "ELPA-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            String id = "SIM-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
             return ResponseEntity.ok("{\"id\":\"" + id + "\"}");
         }
         return ResponseEntity.status(status)

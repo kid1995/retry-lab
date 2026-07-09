@@ -4,7 +4,7 @@ plugins {
     id 'java'
 }
 
-group = 'de.elpa.lab'
+group = 'com.example.retrylab'
 version = '0.0.1'
 java.sourceCompatibility = JavaVersion.VERSION_21
 
@@ -13,10 +13,7 @@ ext {
 }
 
 repositories {
-    mavenLocal()
-    maven {
-        url 'https://m2repo.system.local/content/groups/full/'
-    }
+    mavenCentral()
 }
 
 dependencies {
@@ -38,7 +35,7 @@ dependencyManagement {
 
 test {
     useJUnitPlatform()
-    // Pull test containers from company registry when DOCKER_REGISTRY is set
+    // Optional: point testcontainers at a private registry mirror, e.g. behind a corporate proxy.
     if (System.getenv("DOCKER_REGISTRY")) {
         environment "TESTCONTAINERS_DOCKER_IMAGE_PREFIX", System.getenv("DOCKER_REGISTRY") + "/"
     }

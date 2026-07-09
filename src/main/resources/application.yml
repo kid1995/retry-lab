@@ -6,7 +6,7 @@ server:
 
 spring:
   application:
-    name: elpa-retry-lab
+    name: retry-lab
   kafka:
     bootstrap-servers: localhost:9092
     consumer:
@@ -34,10 +34,10 @@ app:
   # Override via: --app.downstream-url=http://localhost:8081 for chain demo.
   downstream-url: http://localhost:${server.port}
   retry:
-    # These are the ACTUAL production values from ELPA4-159 (papierantrag-eingang),
-    # not scaled-down lab numbers — Retryer.Default(period, maxPeriod, maxAttempts).
-    # Activate the "no-retry" profile (application-no-retry.yml) to flip this to
-    # false and reproduce the pre-ELPA4-159 Retryer.NEVER_RETRY baseline.
+    # Retryer.Default(period, maxPeriod, maxAttempts) — these are realistic production
+    # values, not scaled-down lab numbers. Activate the "no-retry" profile
+    # (application-no-retry.yml) to flip this to false and reproduce the
+    # pre-fix Retryer.NEVER_RETRY baseline.
     enabled: true
     max-attempts: 3
     delay-ms: 100          # period — first backoff interval
@@ -57,5 +57,5 @@ management:
 
 logging:
   level:
-    de.elpa.lab.retry: DEBUG
+    com.example.retrylab: DEBUG
     org.springframework.kafka: INFO

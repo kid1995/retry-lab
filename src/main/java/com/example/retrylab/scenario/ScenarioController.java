@@ -1,4 +1,4 @@
-package de.elpa.lab.retry.scenario;
+package com.example.retrylab.scenario;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -17,7 +17,7 @@ public class ScenarioController {
     /**
      * Shows a single HTTP 503. With retry enabled (default), the native Retryer
      * retries transparently. Restart with --spring.profiles.active=no-retry to see
-     * the pre-ELPA4-159 baseline (Retryer.NEVER_RETRY) — check "actual_attempts".
+     * the pre-fix baseline (Retryer.NEVER_RETRY) — check "actual_attempts".
      */
     @GetMapping("/503")
     public Map<String, Object> scenario503() { return service.run503(); }

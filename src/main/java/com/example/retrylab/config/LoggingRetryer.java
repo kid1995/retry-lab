@@ -1,6 +1,6 @@
-package de.elpa.lab.retry.config;
+package com.example.retrylab.config;
 
-import de.elpa.lab.retry.stats.CallStats;
+import com.example.retrylab.stats.CallStats;
 import feign.RetryableException;
 import feign.Retryer;
 import org.slf4j.Logger;

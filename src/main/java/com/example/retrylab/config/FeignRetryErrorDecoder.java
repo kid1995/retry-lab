@@ -1,4 +1,4 @@
-package de.elpa.lab.retry.config;
+package com.example.retrylab.config;
 
 import feign.Response;
 import feign.RetryableException;
@@ -14,7 +14,7 @@ public class FeignRetryErrorDecoder implements ErrorDecoder {
     public Exception decode(String methodKey, Response response) {
         int status = response.status();
         // Only transient gateway/proxy errors (502, 503, 504) are retried.
-        // 500 is usually a logic/data bug — retrying wastes attempts (ELPA4-159).
+        // 500 is usually a logic/data bug — retrying wastes attempts.
         if (status == 502 || status == 503 || status == 504) {
             return new RetryableException(
                     status,

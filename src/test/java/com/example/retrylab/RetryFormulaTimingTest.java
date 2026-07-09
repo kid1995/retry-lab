@@ -1,9 +1,9 @@
-package de.elpa.lab.retry;
+package com.example.retrylab;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
-import de.elpa.lab.retry.downstream.DownstreamAdapter;
-import de.elpa.lab.retry.stats.CallStats;
+import com.example.retrylab.downstream.DownstreamAdapter;
+import com.example.retrylab.stats.CallStats;
 import feign.FeignException;
 import feign.RetryableException;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,15 +20,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Proves the native Feign Retryer.Default timing formula (Approach B, ELPA4-159)
- * with app.retry.enabled=true (the default — no "no-retry" profile active):
+ * Proves the native Feign Retryer.Default timing formula with app.retry.enabled=true
+ * (the default — no "no-retry" profile active):
  *
  *   T        = 500ms (Feign connectTimeout + readTimeout on localhost ≈ readTimeout only, no TCP latency)
  *   backoff  = period × 1.5^(attempt-1), capped at maxPeriod — period=100ms, maxPeriod=1000ms, attempts=3
  *              → 150ms (attempt 2) + 225ms (attempt 3) = 375ms
  *              (unlike spring-retry, there is no phantom final backoff — the last failed attempt throws immediately)
  *
- * These are the ACTUAL production values from papierantrag-eingang, not scaled-down lab numbers.
+ * These are realistic production-scale values, not artificially scaled-down lab numbers.
  * See RetryDisabledTimingTest for the app.retry.enabled=false (no-retry profile) baseline.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -121,11 +121,11 @@ class RetryFormulaTimingTest {
                 .willReturn(status(503)).willSetStateTo("third"));
         wireMock.stubFor(get("/downstream/response")
                 .inScenario("503-503-200").whenScenarioStateIs("third")
-                .willReturn(ok().withBody("{\"id\":\"ELPA-test\"}")));
+                .willReturn(ok().withBody("{\"id\":\"SIM-test\"}")));
 
         String result = adapter.call("RECOVERY-TEST");
 
-        assertThat(result).contains("ELPA");
+        assertThat(result).contains("SIM");
         wireMock.verify(3, getRequestedFor(urlEqualTo("/downstream/response")));
     }
 
